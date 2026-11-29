@@ -26,6 +26,7 @@ class Headers:
         message_id: The Message-ID header.
         in_reply_to: The In-Reply-To header.
         references: The References header.
+        reply_to: The Reply-To addresses.
     """
 
     sender: str
@@ -36,6 +37,7 @@ class Headers:
     message_id: str
     in_reply_to: str
     references: str
+    reply_to: Sequence[str] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -143,6 +145,7 @@ def read_headers(message: EmailMessage[str, str]) -> Headers:
         message_id=header_text(message, "Message-ID"),
         in_reply_to=header_text(message, "In-Reply-To"),
         references=" ".join(str(message.get("References", "")).split()),
+        reply_to=addresses(message, "Reply-To"),
     )
 
 

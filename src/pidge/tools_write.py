@@ -4,8 +4,9 @@ import re
 from collections.abc import Mapping, Sequence
 from email.utils import formataddr, getaddresses, parseaddr
 
-from . import arguments, jsonvalue, ulid
+from . import arguments, ulid
 from .compose import AttachmentRef, Draft, MissingAttachment, UploadRef
+from .extraheaders import extra_headers
 from .outbox import enqueue
 from .ports import Settings
 from .store import NotFound
@@ -54,16 +55,8 @@ def attachment_refs(args: Mapping[str, object]) -> Sequence[AttachmentRef | Uplo
 
     Returns:
         The attachment references.
-
-    Raises:
-        ToolError: If the argument is malformed.
     """
-    try:
-        items = [
-            jsonvalue.as_dict(item) for item in jsonvalue.get_list(args, "attach_from")
-        ]
-    except jsonvalue.JSONShapeError:
-        raise ToolError(ATTACH_SHAPE) from None
+    items = arguments.objects(args, "attach_from", ATTACH_SHAPE)
     return [parse_attach_item(item) for item in items]
 
 
@@ -112,6 +105,30 @@ def queue_draft(services: Services, draft: Draft) -> str:
         raise ToolError(str(error)) from None
 
 
+def read_draft(settings: Settings, args: Mapping[str, object]) -> Draft:
+    """Read and check the ``send_email`` arguments.
+
+    Args:
+        settings: The deployment settings.
+        args: The tool arguments.
+
+    Returns:
+        The draft.
+    """
+    reply_to = arguments.text(args, "in_reply_to_id")
+    return Draft(
+        to=arguments.strings(args, "to"),
+        cc=arguments.strings(args, "cc"),
+        blind=arguments.strings(args, "bcc"),
+        subject=arguments.required_text(args, "subject"),
+        body=arguments.text(args, "body"),
+        in_reply_to=arguments.message_id(args, "in_reply_to_id") if reply_to else "",
+        attachments=attachment_refs(args),
+        sender=sender_header(settings, arguments.text(args, "from")),
+        headers=extra_headers(args),
+    )
+
+
 def run_send_email(services: Services, args: Mapping[str, object]) -> object:
     """Queue a message for sending.
 
@@ -123,20 +140,10 @@ def run_send_email(services: Services, args: Mapping[str, object]) -> object:
         The outbox ID.
 
     Raises:
-        ToolError: If there are no recipients, the sender is invalid or an
-            attachment to copy does not exist.
+        ToolError: If there are no recipients, the sender or an extra
+            header is invalid, or an attachment to copy does not exist.
     """
-    reply_to = arguments.text(args, "in_reply_to_id")
-    draft = Draft(
-        to=arguments.strings(args, "to"),
-        cc=arguments.strings(args, "cc"),
-        blind=arguments.strings(args, "bcc"),
-        subject=arguments.required_text(args, "subject"),
-        body=arguments.text(args, "body"),
-        in_reply_to=arguments.message_id(args, "in_reply_to_id") if reply_to else "",
-        attachments=attachment_refs(args),
-        sender=sender_header(services.context.settings, arguments.text(args, "from")),
-    )
+    draft = read_draft(services.context.settings, args)
     if not draft.to:
         raise ToolError("to must list at least one address")
     outbox_id = queue_draft(services, draft)
@@ -228,7 +235,14 @@ SEND_EMAIL = Tool(
         "message; {upload} attaches a file uploaded through put_attachment "
         "(PUT it first). from sets the sender, which must "
         "be under the mail domain (a bare address or 'Name <address>'); it "
-        "defaults to the mailbox address."
+        "defaults to the mailbox address. headers adds extra headers as a "
+        "list of {name, value}; a name may repeat, for example "
+        '[{"name": "Reply-To", "value": "me@example.com"}]. '
+        "Names must be RFC 5322 field names and values must have no line "
+        "breaks; non-ASCII values are RFC 2047 encoded. Headers pidge sets "
+        "itself (From, To, Cc, Bcc, Subject, Date, Message-ID, In-Reply-To, "
+        "References, MIME-Version, Content-*) are refused, and so is the "
+        "whole send if any header is invalid."
     ),
     schema=schema(
         {
@@ -251,6 +265,16 @@ SEND_EMAIL = Tool(
                         },
                     },
                     [],
+                ),
+            },
+            "headers": {
+                "type": "array",
+                "items": schema(
+                    {
+                        "name": {"type": "string", "description": "Field name."},
+                        "value": {"type": "string", "description": "Field body."},
+                    },
+                    ["name", "value"],
                 ),
             },
         },

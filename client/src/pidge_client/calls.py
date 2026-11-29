@@ -12,6 +12,10 @@ import functools
 from collections.abc import Mapping, Sequence
 
 from . import jsonshape, models
+from .drafts import AttachFrom as AttachFrom
+from .drafts import AttachUpload as AttachUpload
+from .drafts import Draft as Draft
+from .drafts import Header as Header
 from .models import Hit, Message, Page, Queued, Token, Upload
 from .transport import Session, call_tool
 
@@ -61,55 +65,6 @@ class SearchArgs:
     cursor: str | None = None
 
 
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class AttachFrom:
-    """An attachment of a stored message, to attach to an outgoing one.
-
-    Attributes:
-        id: The stored message's ID.
-        name: The attachment's stored name.
-    """
-
-    id: str
-    name: str
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class AttachUpload:
-    """A file uploaded through ``put_attachment``, to attach to an outgoing one.
-
-    Attributes:
-        upload: The upload ID.
-    """
-
-    upload: str
-
-
-@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
-class Draft:
-    """``send_email`` arguments.
-
-    Attributes:
-        to: The recipients.
-        subject: The subject.
-        body: The plain-text body.
-        cc: Cc recipients.
-        blind: Bcc recipients (the tool's ``bcc``).
-        in_reply_to_id: The ID of the message this replies to.
-        sender: The From address, under the mail domain (the tool's ``from``).
-        attach_from: Attachments to copy from stored messages, and uploads.
-    """
-
-    to: Sequence[str]
-    subject: str
-    body: str
-    cc: Sequence[str] | None = None
-    blind: Sequence[str] | None = None
-    in_reply_to_id: str | None = None
-    sender: str | None = None
-    attach_from: Sequence[AttachFrom | AttachUpload] | None = None
-
-
 SEARCH = Signature(
     tool="search",
     params={
@@ -149,6 +104,7 @@ SEND_EMAIL = Signature(
         "in_reply_to_id": "string",
         "from": "string",
         "attach_from": "object[]",
+        "headers": "object[]",
     },
 )
 GET_SESSION_TOKEN = Signature(tool="get_session_token", params={})
@@ -203,6 +159,19 @@ def upload_json(value: AttachUpload) -> object:
         ``{"upload": ...}``.
     """
     return dict(upload=value.upload)
+
+
+@to_json.register
+def header_json(value: Header) -> object:
+    """Convert an extra header.
+
+    Args:
+        value: The header.
+
+    Returns:
+        ``{"name": ..., "value": ...}``.
+    """
+    return dict(name=value.name, value=value.value)
 
 
 @to_json.register(list)

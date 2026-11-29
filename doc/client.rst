@@ -63,7 +63,9 @@ Layers
    One typed wrapper per tool: ``search(session, SearchArgs(...))`` returns a
    ``Page`` of ``Hit`` objects and a ``next_cursor``; ``get_message``,
    ``tag_email``, ``list_tags``, ``get_attachment`` (a URL),
-   ``send_email(session, Draft(...))``, ``get_session_token`` and
+   ``send_email(session, Draft(...))`` (``Draft.headers`` takes extra
+   ``Header(name=..., value=...)`` pairs, such as ``Reply-To``),
+   ``get_session_token`` and
    ``refresh_tools`` (every server tool with a one-sentence summary, and the
    deployed build). Models
    are parsed (``models.parse_*``) from the exact JSON the tools return, so

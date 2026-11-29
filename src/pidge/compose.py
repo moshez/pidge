@@ -50,6 +50,19 @@ class UploadRef:
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class ExtraHeader:
+    """A header to add to a new message, such as ``Reply-To``.
+
+    Attributes:
+        name: The field name.
+        value: The field body, unencoded; non-ASCII is RFC 2047 encoded.
+    """
+
+    name: str
+    value: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class Draft:
     """A message to send.
 
@@ -62,6 +75,7 @@ class Draft:
         in_reply_to: The ULID of the stored message this replies to, or empty.
         attachments: Attachments of stored messages, and uploads, to include.
         sender: The From header, or empty for the configured address.
+        headers: Extra headers, in order; a name may repeat.
     """
 
     to: Sequence[str]
@@ -72,6 +86,7 @@ class Draft:
     in_reply_to: str = ""
     attachments: Sequence[AttachmentRef | UploadRef] = ()
     sender: str = ""
+    headers: Sequence[ExtraHeader] = ()
 
 
 def recipients(draft: Draft) -> Sequence[str]:
@@ -229,6 +244,8 @@ def compose(context: Context, draft: Draft) -> bytes:
         message["Cc"] = ", ".join(draft.cc)
     for name, value in thread_headers(context, draft).items():
         message[name] = value
+    for header in draft.headers:
+        message[header.name] = header.value
     message.set_content(draft.body)
     for ref in draft.attachments:
         attach(ref, context, message)
