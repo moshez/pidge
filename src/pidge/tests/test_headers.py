@@ -158,18 +158,25 @@ class TestTool(unittest.TestCase):
         world = make_world(self)
         self.client = Client.create(world, GOOD)
 
-    def test_stored(self) -> None:
-        """The queued copy records the Reply-To addresses."""
+    def test_read_back(self) -> None:
+        """get_message returns each requested header, repeats and all."""
+        sent = [REPLY_TO, {"name": "X-Tag", "value": "a"}]
         queued = self.client.call(
             "send_email",
-            {"to": ["a@example.com"], "subject": "x", "headers": [REPLY_TO]},
+            {
+                "to": ["a@example.com"],
+                "subject": "x",
+                "headers": [*sent, {"name": "X-Tag", "value": "b"}],
+            },
         )
         outbox_id = structured(queued)["outbox_id"]
-        stored = self.client.call("get_message", {"id": outbox_id})
-        headers = jsonvalue.get_dict(structured(stored), "headers")
+        names = ["reply-to", "X-TAG", "X-Missing"]
+        stored = self.client.call("get_message", {"id": outbox_id, "headers": names})
+        plain = self.client.call("get_message", {"id": outbox_id})
+        found = jsonvalue.get_list(structured(stored), "requested_headers")
+        assert_that(list(found), equal_to([*sent, {"name": "X-Tag", "value": "b"}]))
         assert_that(
-            jsonvalue.string_list(headers, "reply_to"),
-            contains_exactly("Moshé <me@example.com>"),
+            jsonvalue.get_list(structured(plain), "requested_headers"), has_length(0)
         )
 
     def test_refused(self) -> None:

@@ -61,7 +61,9 @@ Layers
 
 ``pidge_client.calls``
    One typed wrapper per tool: ``search(session, SearchArgs(...))`` returns a
-   ``Page`` of ``Hit`` objects and a ``next_cursor``; ``get_message``,
+   ``Page`` of ``Hit`` objects and a ``next_cursor``; ``get_message``
+   (pass ``headers=["Reply-To"]`` to get any header back in
+   ``requested_headers``),
    ``tag_email``, ``list_tags``, ``get_attachment`` (a URL),
    ``send_email(session, Draft(...))`` (``Draft.headers`` takes extra
    ``Header(name=..., value=...)`` pairs, such as ``Reply-To``),

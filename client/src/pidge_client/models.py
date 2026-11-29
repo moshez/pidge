@@ -8,7 +8,7 @@ import dataclasses
 import datetime
 from collections.abc import Mapping, Sequence
 
-from . import jsonshape
+from . import drafts, jsonshape
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -104,6 +104,8 @@ class Message:
         tags: The tags.
         status: The delivery status (sent mail).
         direction: ``in`` or ``out``.
+        requested_headers: Each occurrence of the header names passed to
+            ``get_message``, in message order, values decoded.
     """
 
     id: str
@@ -112,6 +114,7 @@ class Message:
     tags: Sequence[str]
     status: str
     direction: str
+    requested_headers: Sequence[drafts.Header] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
@@ -279,6 +282,13 @@ def parse_message(obj: Mapping[str, object]) -> Message:
         tags=jsonshape.get_str_list(obj, "tags"),
         status=jsonshape.get_str(obj, "status"),
         direction=jsonshape.get_str(obj, "direction", "in"),
+        requested_headers=tuple(
+            drafts.Header(
+                name=jsonshape.get_str(item, "name"),
+                value=jsonshape.get_str(item, "value"),
+            )
+            for item in jsonshape.get_objects(obj, "requested_headers")
+        ),
     )
 
 
