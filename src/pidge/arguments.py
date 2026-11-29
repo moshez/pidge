@@ -51,6 +51,28 @@ def text(args: Mapping[str, object], name: str) -> str:
     return narrowed(jsonvalue.get_str, args, name, "a string")
 
 
+def objects(
+    args: Mapping[str, object], name: str, shape: str
+) -> Sequence[Mapping[str, object]]:
+    """Read an optional list-of-objects argument.
+
+    Args:
+        args: The tool arguments.
+        name: The argument name.
+        shape: The error message for a malformed argument.
+
+    Returns:
+        The objects.
+
+    Raises:
+        ToolError: If the argument is not a list of objects.
+    """
+    try:
+        return [jsonvalue.as_dict(item) for item in jsonvalue.get_list(args, name)]
+    except jsonvalue.JSONShapeError:
+        raise ToolError(shape) from None
+
+
 def required_text(args: Mapping[str, object], name: str) -> str:
     """Read a required, non-empty string argument.
 
