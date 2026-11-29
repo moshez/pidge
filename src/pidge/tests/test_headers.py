@@ -2,7 +2,7 @@
 
 import email.policy
 import unittest
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from email import message_from_bytes
 
 from hamcrest import assert_that, contains_exactly, equal_to, has_length, starts_with
@@ -21,6 +21,7 @@ ACCEPTED = [
     REPLY_TO,
     {"name": "X-Tag", "value": "one"},
     {"name": "x-tag", "value": ""},
+    {"name": "X-TAG", "value": "three"},
     {"name": "List-Unsubscribe", "value": "<mailto:u@example.org>"},
 ]
 RESERVED = [
@@ -42,9 +43,11 @@ OUTGOING = Draft(
     subject="Hi",
     body=".",
     headers=[
-        ExtraHeader(name="Reply-To", value="Moshé <me@example.com>"),
         ExtraHeader(name="X-Tag", value="first"),
+        ExtraHeader(name="Reply-To", value="Moshé <me@example.com>"),
         ExtraHeader(name="X-Tag", value="zweite Größe"),
+        ExtraHeader(name="X-Tag", value="third"),
+        ExtraHeader(name="X-Tag", value="fourth"),
     ],
 )
 
@@ -73,6 +76,7 @@ class TestValidation(unittest.TestCase):
                 ("Reply-To", "Moshé <me@example.com>"),
                 ("X-Tag", "one"),
                 ("x-tag", ""),
+                ("X-TAG", "three"),
                 ("List-Unsubscribe", "<mailto:u@example.org>"),
             ),
         )
@@ -134,7 +138,7 @@ class TestSending(unittest.TestCase):
         assert_that(str(parsed["Reply-To"]), equal_to("Moshé <me@example.com>"))
         assert_that(
             [str(value) for value in parsed.get_all("X-Tag", [])],
-            contains_exactly("first", "zweite Größe"),
+            contains_exactly("first", "zweite Größe", "third", "fourth"),
         )
 
     def sent(self) -> bytes:
@@ -158,28 +162,42 @@ class TestTool(unittest.TestCase):
         world = make_world(self)
         self.client = Client.create(world, GOOD)
 
-    def test_stored(self) -> None:
-        """The queued copy records the Reply-To addresses."""
-        queued = self.client.call(
-            "send_email",
-            {"to": ["a@example.com"], "subject": "x", "headers": [REPLY_TO]},
-        )
-        outbox_id = structured(queued)["outbox_id"]
-        stored = self.client.call("get_message", {"id": outbox_id})
-        headers = jsonvalue.get_dict(structured(stored), "headers")
+    def send(self, headers: object) -> Mapping[str, object]:
+        """Call ``send_email`` with extra headers.
+
+        Args:
+            headers: The ``headers`` argument.
+
+        Returns:
+            The ``tools/call`` result.
+        """
+        args = {"to": ["a@example.com"], "subject": "x", "headers": headers}
+        return self.client.call("send_email", args)
+
+    def test_read_back(self) -> None:
+        """get_message returns every occurrence of each requested header, in order."""
+        sent = [
+            {"name": "X-Tag", "value": "a"},
+            REPLY_TO,
+            {"name": "X-Tag", "value": "b"},
+            {"name": "X-Tag", "value": "c"},
+            {"name": "X-Tag", "value": "d"},
+        ]
+        outbox_id = structured(self.send(sent))["outbox_id"]
+        names = ["reply-to", "X-TAG", "X-Missing"]
+        stored = self.client.call("get_message", {"id": outbox_id, "headers": names})
+        plain = self.client.call("get_message", {"id": outbox_id})
+        found = jsonvalue.get_list(structured(stored), "requested_headers")
+        assert_that(list(found), equal_to(sent))
         assert_that(
-            jsonvalue.string_list(headers, "reply_to"),
-            contains_exactly("Moshé <me@example.com>"),
+            jsonvalue.get_list(structured(plain), "requested_headers"), has_length(0)
         )
 
     def test_refused(self) -> None:
         """One bad header refuses the whole send, and nothing is queued."""
         bad = [REPLY_TO, {"name": "Bcc", "value": "x@example.org"}]
-        refused = self.client.call(
-            "send_email", {"to": ["a@example.com"], "subject": "x", "headers": bad}
-        )
         assert_that(
-            error_text(refused),
+            error_text(self.send(bad)),
             equal_to("header Bcc is set by pidge and cannot be given"),
         )
         store = self.client.services.context.store

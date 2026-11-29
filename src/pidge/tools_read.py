@@ -1,6 +1,8 @@
 """The MCP tools that read the mailbox."""
 
-from collections.abc import Mapping
+import email.policy
+from collections.abc import Mapping, Sequence
+from email import message_from_bytes
 
 from . import arguments, jsonvalue
 from .documents import Hit, Query, words
@@ -137,6 +139,31 @@ def read_message(store: ObjectStore, ulid: str) -> Mapping[str, object]:
     )
 
 
+def requested_headers(
+    store: ObjectStore, ulid: str, names: Sequence[str]
+) -> Sequence[Mapping[str, str]]:
+    """Read some headers of a stored message, every occurrence, in order.
+
+    Args:
+        store: The mail bucket.
+        ulid: The message ID.
+        names: The header names, matched case-insensitively.
+
+    Returns:
+        ``{name, value}`` for each matching header, values decoded.
+    """
+    if not names:
+        return []
+    wanted = {name.lower() for name in names}
+    raw = read_record(store, ulid, "raw.eml")
+    message = message_from_bytes(raw, policy=email.policy.default)
+    return [
+        dict(name=name, value=str(value))
+        for name, value in message.items()
+        if name.lower() in wanted
+    ]
+
+
 def run_get_message(services: Services, args: Mapping[str, object]) -> object:
     """Read a message.
 
@@ -145,16 +172,19 @@ def run_get_message(services: Services, args: Mapping[str, object]) -> object:
         args: The tool arguments.
 
     Returns:
-        Headers, body, attachments and tags.
+        Headers, body, attachments, tags and the requested headers.
 
     Raises:
         ToolError: If there is no such message.
     """
     ulid = arguments.message_id(args, "id")
+    names = arguments.strings(args, "headers")
+    store = services.context.store
     try:
-        return read_message(services.context.store, ulid)
+        message = read_message(store, ulid)
     except NotFound:
         raise ToolError(f"no message {ulid}") from None
+    return dict(message, requested_headers=requested_headers(store, ulid, names))
 
 
 def run_get_attachment(services: Services, args: Mapping[str, object]) -> object:
@@ -233,8 +263,14 @@ SEARCH = Tool(
 
 GET_MESSAGE = Tool(
     name="get_message",
-    description="Read a message: headers, body text, attachment list and tags.",
-    schema=schema({"id": MESSAGE_ID}, ["id"]),
+    description=(
+        "Read a message: headers, body text, attachment list and tags. "
+        "headers lists more header names to read from the message itself "
+        "(case-insensitive); requested_headers returns {name, value} for "
+        "every occurrence, in message order, values decoded. For example "
+        "headers=['Reply-To', 'List-Unsubscribe']."
+    ),
+    schema=schema({"id": MESSAGE_ID, "headers": TEXT_LIST}, ["id"]),
     run=run_get_message,
 )
 

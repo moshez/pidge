@@ -35,12 +35,13 @@ class TestHeaders(unittest.TestCase):
     """Extra headers go through ``send_email`` into the queued MIME."""
 
     def test_written(self) -> None:
-        """Reply-To and a repeated header reach the queued message."""
+        """Reply-To and a thrice-repeated header reach the MIME and read back."""
         mailbox = empty_mailbox(self)
         headers = [
             Header(name="Reply-To", value="me@example.com"),
             Header(name="X-Tag", value="a"),
             Header(name="X-Tag", value="b"),
+            Header(name="X-Tag", value="c"),
         ]
         queued = calls.send_email(mailbox.session, draft_with(headers))
         key = f"outbox/{queued.outbox_id}/message.eml"
@@ -50,8 +51,13 @@ class TestHeaders(unittest.TestCase):
         assert_that(str(parsed["Reply-To"]), equal_to("me@example.com"))
         assert_that(
             [str(value) for value in parsed.get_all("X-Tag", [])],
-            contains_exactly("a", "b"),
+            contains_exactly("a", "b", "c"),
         )
+        names = ["reply-to", "x-tag"]
+        message = calls.get_message(mailbox.session, queued.outbox_id, names)
+        assert_that(list(message.requested_headers), equal_to(headers))
+        plain = calls.get_message(mailbox.session, queued.outbox_id)
+        assert_that(plain.requested_headers, equal_to(()))
 
     def test_refused(self) -> None:
         """The server refuses a header it sets itself."""

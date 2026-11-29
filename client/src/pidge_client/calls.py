@@ -80,7 +80,9 @@ SEARCH = Signature(
         "cursor": "string",
     },
 )
-GET_MESSAGE = Signature(tool="get_message", params={"id": "string"})
+GET_MESSAGE = Signature(
+    tool="get_message", params={"id": "string", "headers": "string[]"}
+)
 GET_ATTACHMENT = Signature(
     tool="get_attachment",
     params={"id": "string", "name": "string", "duration": "integer"},
@@ -241,17 +243,22 @@ def search(session: Session, args: SearchArgs = SearchArgs()) -> Page[Hit]:
     return models.parse_page(call(session, SEARCH, request_values(args)))
 
 
-def get_message(session: Session, ulid: str) -> Message:
+def get_message(
+    session: Session, ulid: str, headers: Sequence[str] | None = None
+) -> Message:
     """Read a message.
 
     Args:
         session: The session.
         ulid: The message ID.
+        headers: Header names to return in ``requested_headers``
+            (case-insensitive), such as ``["Reply-To"]``.
 
     Returns:
         The message.
     """
-    return models.parse_message(call(session, GET_MESSAGE, {"id": ulid}))
+    values = {"id": ulid, "headers": headers}
+    return models.parse_message(call(session, GET_MESSAGE, values))
 
 
 def get_attachment(

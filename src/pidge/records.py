@@ -77,7 +77,6 @@ def headers_json(headers: Headers, extra: Mapping[str, object]) -> bytes:
             "message_id": headers.message_id,
             "in_reply_to": headers.in_reply_to,
             "references": headers.references,
-            "reply_to": list(headers.reply_to),
             **extra,
         }
     )
