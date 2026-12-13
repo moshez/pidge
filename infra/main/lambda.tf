@@ -94,10 +94,11 @@ resource "aws_ssm_parameter" "session_key" {
   value = random_password.session_key.result
 }
 
-# Presigned URLs (get_attachment, put_attachment) die when the credentials
-# that signed them expire. The Lambda role's session credentials can expire
-# within the hour, so URLs are signed with this user's long-term key instead,
-# which lets a download link last the full 8 hours get_attachment allows.
+# Presigned URLs (get_attachment, get_raw_message, put_attachment) die when
+# the credentials that signed them expire. The Lambda role's session
+# credentials can expire within the hour, so URLs are signed with this user's
+# long-term key instead, which lets a download link last the full 8 hours
+# get_attachment and get_raw_message allow.
 # The user can do nothing but what the URLs are for.
 resource "aws_iam_user" "signer" {
   name = "pidge-url-signer"
@@ -105,9 +106,12 @@ resource "aws_iam_user" "signer" {
 
 data "aws_iam_policy_document" "signer" {
   statement {
-    sid       = "DownloadAttachments"
-    actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.mail.arn}/msgs/*/attachments/*"]
+    sid     = "Download"
+    actions = ["s3:GetObject"]
+    resources = [
+      "${aws_s3_bucket.mail.arn}/msgs/*/attachments/*",
+      "${aws_s3_bucket.mail.arn}/msgs/*/raw.eml",
+    ]
   }
   statement {
     sid       = "Upload"
