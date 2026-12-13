@@ -113,7 +113,7 @@ class TestCalls(unittest.TestCase):
         assert_that(headers.attachments[1], equal_to(report))
 
     def test_get_attachment(self) -> None:
-        """get_attachment returns the presigned URL."""
+        """get_attachment and get_raw_message return presigned URLs."""
         url = calls.get_attachment(self.session, self.ids["html_only"], "0-body.html")
         assert_that(url, contains_string("0-body.html"))
         assert_that(url, contains_string("expires=900"))
@@ -121,6 +121,10 @@ class TestCalls(unittest.TestCase):
             self.session, self.ids["html_only"], "0-body.html", duration=8 * 3600
         )
         assert_that(longer, contains_string("expires=28800"))
+        ulid = self.ids["html_only"]
+        url = calls.get_raw_message(self.session, ulid, duration=60)
+        assert_that(url, contains_string(f"msgs/{ulid}/raw.eml"))
+        assert_that(url, contains_string("expires=60"))
 
     def test_put_attachment(self) -> None:
         """put_attachment returns an upload ID and a URL signed for the size."""

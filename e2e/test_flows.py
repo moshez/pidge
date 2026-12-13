@@ -125,7 +125,11 @@ class EndToEnd(unittest.TestCase):
 
     def download(self, ulid: str, name: str, **extra: object) -> bytes:
         """Fetch an attachment through get_attachment's presigned link."""
-        link = self.stack.tool("get_attachment", id=ulid, name=name, **extra)
+        return self.fetch("get_attachment", id=ulid, name=name, **extra)
+
+    def fetch(self, tool: str, **args: object) -> bytes:
+        """Fetch what a tool's presigned link points at."""
+        link = self.stack.tool(tool, **args)
         assert isinstance(link, dict)
         data: bytes = urllib.request.urlopen(self.local_url(link["url"])).read()
         return data
@@ -256,13 +260,12 @@ class TestInbound(EndToEnd):
 
     def test_receive_read_and_download(self) -> None:
         """A received message is searchable, readable and its attachment downloads."""
-        ulid = self.deliver(
-            message(
-                "Quarterly report",
-                "Numbers inside.",
-                attachments={"report.pdf": b"%PDF-1.7 data"},
-            )
+        raw = message(
+            "Quarterly report",
+            "Numbers inside.",
+            attachments={"report.pdf": b"%PDF-1.7 data"},
         )
+        ulid = self.deliver(raw)
         assert_that(self.tags(ulid), equal_to(["inbox"]))
         hits = self.search(query="quarterly")
         assert_that([hit["id"] for hit in hits], equal_to([ulid]))
@@ -273,7 +276,25 @@ class TestInbound(EndToEnd):
         assert_that(read["body"], contains_string("Numbers inside."))
         name = read["headers"]["attachments"][0]["name"]
         assert_that(self.download(ulid, name), equal_to(b"%PDF-1.7 data"))
+        assert_that(self.fetch("get_raw_message", id=ulid), equal_to(raw))
         assert_that(self.stack.tool("list_tags"), equal_to({"tags": {"inbox": 1}}))
+
+    def test_forwarded_as_attachment(self) -> None:
+        """An email forwarded as an attachment downloads whole."""
+        inner = message("Original", "The forwarded words.")
+        outer = EmailMessage()
+        outer["From"] = "Alice <alice@example.com>"
+        outer["To"] = f"Me <me@{DOMAIN}>"
+        outer["Subject"] = "Fwd: Original"
+        outer.set_content("See attached.")
+        outer.add_attachment(
+            email.message_from_bytes(inner, policy=email.policy.default),
+            filename="original.eml",
+        )
+        ulid = self.deliver(outer.as_bytes())
+        stored = self.download(ulid, "1-original.eml")
+        forwarded = email.message_from_bytes(stored, policy=email.policy.default)
+        assert_that(forwarded["Subject"], equal_to("Original"))
 
     def test_html_body_renders_from_local_files(self) -> None:
         """0-body.html and the files it references download into one directory."""
