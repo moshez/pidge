@@ -8,12 +8,15 @@ HTML is rewritten to the bare name of the stored part.
 
 from __future__ import annotations
 
+import binascii
 import dataclasses
+import email.policy
 import enum
 import mimetypes
+import quopri
 import re
 import urllib.parse
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from email.message import EmailMessage, MIMEPart
 
 BODY_HTML = "0-body.html"
@@ -27,6 +30,13 @@ _ATTRIBUTE = re.compile(
 _CSS_URL = re.compile(
     r"""(?P<lead>\burl\(\s*["']?)cid:(?P<cid>[^"')\s]+)""", re.IGNORECASE
 )
+# Attached emails are stored as received, with the line endings of RFC 5322.
+_EML_POLICY = email.policy.default.clone(linesep="\r\n", refold_source="none")
+# Transfer encodings that RFC 2046 forbids for an attached email, but are seen.
+_DECODERS: Mapping[str, Callable[[bytes], bytes]] = {
+    "base64": binascii.a2b_base64,
+    "quoted-printable": quopri.decodestring,
+}
 _META_CHARSET = re.compile(
     r"""(?P<lead><meta\b[^>]*?\bcharset\s*=\s*["']?)[\w.:-]+""", re.IGNORECASE
 )
@@ -161,6 +171,27 @@ def part_text(part: MIMEPart[str, str]) -> str:
         return data.decode("utf-8", errors="replace")
 
 
+def embedded_bytes(part: MIMEPart[str, str]) -> bytes:
+    """Serialize the message (or header blocks) a ``message/*`` part holds.
+
+    The parser turns the body of a ``message/rfc822`` part into a message
+    object, so ``get_payload(decode=True)`` has no bytes to give.  The
+    embedded message is written out again with CRLF line endings and its
+    header lines as received; a (non-conforming) base64 or quoted-printable
+    transfer encoding is then undone.
+
+    Args:
+        part: A part of main type ``message`` whose payload was parsed.
+
+    Returns:
+        The embedded message, as an ``.eml`` file holds it.
+    """
+    data = b"".join(inner.as_bytes(policy=_EML_POLICY) for inner in part.iter_parts())
+    encoding = str(part.get("Content-Transfer-Encoding", "")).strip().lower()
+    decode = _DECODERS.get(encoding)
+    return data if decode is None else decode(data)
+
+
 def payload_bytes(part: MIMEPart[str, str]) -> bytes:
     """Decode a part's transfer encoding.
 
@@ -168,8 +199,11 @@ def payload_bytes(part: MIMEPart[str, str]) -> bytes:
         part: The part.
 
     Returns:
-        The bytes (empty for a multipart).
+        The bytes: an attached message serialized (see
+        :func:`embedded_bytes`), and empty for a multipart.
     """
+    if part.get_content_maintype() == "message" and part.is_multipart():
+        return embedded_bytes(part)
     payload = part.get_payload(decode=True)
     return payload if isinstance(payload, bytes) else b""
 
