@@ -89,6 +89,7 @@ class TestProtocol(unittest.TestCase):
                 "search",
                 "get_message",
                 "get_attachment",
+                "get_raw_message",
                 "list_tags",
                 "send_email",
                 "put_attachment",
@@ -177,10 +178,17 @@ class TestTools(unittest.TestCase):
         message = structured(self.call("get_message", {"id": self.original}))
         includes(message, dict(body="Tacos?\n", direction="in"))
         args = {"id": self.original, "name": "1-menu.pdf"}
-        for extra, seconds in [({}, 900), ({"duration": 28800}, 28800)]:
-            link = structured(self.call("get_attachment", dict(args, **extra)))
+        downloads: list[tuple[str, Mapping[str, object], int, str]] = [
+            ("get_attachment", args, 900, "1-menu.pdf"),
+            ("get_attachment", dict(args, duration=28800), 28800, "1-menu.pdf"),
+            ("get_raw_message", {"id": self.original}, 900, "raw.eml"),
+        ]
+        for tool, tool_args, seconds, key in downloads:
+            link = structured(self.call(tool, tool_args))
             includes(link, dict(expires_in=seconds))
             url = jsonvalue.get_str(link, "url")
+            assert_that(url, contains_string(f"msgs/{self.original}/"))
+            assert_that(url, contains_string(key))
             assert_that(url, ends_with(f"&expires={seconds}"))
 
     def upload(self, data: bytes, **extra: object) -> str:
@@ -251,6 +259,7 @@ class TestTools(unittest.TestCase):
             ("get_message", {"id": missing}, "no message"),
             ("get_attachment", {"id": self.original, "name": "0"}, "no attachment"),
             ("get_attachment", {"id": missing, "name": "x"}, "no attachment"),
+            ("get_raw_message", {"id": missing}, "no message"),
             ("tag_email", {"id": missing, "add": ["x"]}, "no message"),
             (
                 "send_email",
@@ -279,6 +288,7 @@ class TestTools(unittest.TestCase):
             ("put_attachment", dict(name="a"), "size is required"),
             ("put_attachment", dict(name="a", size=26 * 2**20), "size must be"),
             ("get_attachment", dict(id=self.original, name="x", duration=0), "dur"),
+            ("get_raw_message", dict(id=self.original, duration=28801), "dur"),
         ]
         for name, args, prefix in cases:
             assert_that(self.fails(name, args), starts_with(prefix))

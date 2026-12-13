@@ -7,6 +7,7 @@ from hamcrest import assert_that, contains_exactly, equal_to, has_item, instance
 from ..ingest import ingest, ingest_or_record, sweep_inbound
 from .checks import failure
 from .fakes import PLAIN, assert_tags, body, drop, keys, make_world, sample_raw
+from .forwarded import INNER_EML, forwarded_raw, stored_eml
 from .flaky import failing
 
 
@@ -26,6 +27,11 @@ class TestIngest(unittest.TestCase):
         done = body(self.world, "inbound-done/ses1")
         assert_that(done, equal_to(ulid.encode()))
         assert_that(keys(self.world), has_item("unindexed/" + ulid))
+
+    def test_forwarded_as_attachment(self) -> None:
+        """An email forwarded as an attachment is stored as a whole .eml."""
+        ulid = ingest(self.context, drop(self.world, "fwd", forwarded_raw()))
+        assert_that(stored_eml(self.world, ulid), equal_to(INNER_EML))
 
     def test_resume_uses_same_id(self) -> None:
         """A retry after a crash resumes with the ULID in the seen marker."""

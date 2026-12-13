@@ -30,6 +30,7 @@ from ..outbox import (
 from ..records import read_json
 from ..store import PreconditionFailed
 from .checks import failure, includes
+from .forwarded import attached_part, forwarded_raw
 from .fakes import (
     World,
     assert_tags,
@@ -224,6 +225,21 @@ class TestOutboxEdges(unittest.TestCase):
         expected = ["Subject: RE: Files", "application/pdf", "application/octet-stream"]
         for line in expected:
             assert_that(raw, contains_string(line))
+
+    def test_attached_email(self) -> None:
+        """A stored attached email goes out as message/rfc822, not base64."""
+        forwarded = deliver(self.world, "fwd", forwarded_raw())
+        ref = AttachmentRef(message=forwarded, name="1-fwd.eml")
+        outbox_id = enqueue(
+            self.world.context,
+            Draft(to=["a@example.com"], subject="Fwd", body=".", attachments=[ref]),
+        )
+        part = attached_part(body(self.world, f"outbox/{outbox_id}/message.eml"))
+        assert_that(part.get_filename(), equal_to("fwd.eml"))
+        assert_that(part["Content-Transfer-Encoding"], equal_to("8bit"))
+        [inner] = part.iter_parts()
+        assert_that(inner["Subject"], equal_to("Original"))
+        assert_that(inner.get_content(), equal_to("The forwarded words.\r\n"))
 
     def test_races(self) -> None:
         """State changes retry lost races, and give up eventually."""

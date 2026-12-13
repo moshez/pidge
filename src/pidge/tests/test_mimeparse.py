@@ -1,5 +1,7 @@
 """Tests for MIME parsing."""
 
+import email
+import email.policy
 import unittest
 from email.message import EmailMessage
 
@@ -9,6 +11,7 @@ from ..htmltext import html_to_text
 from ..mimeparse import parse_date, parse_message
 from ..mimeparts import sanitize_name
 from .fakes import sample_raw
+from .forwarded import INNER_EML, forwarded_raw
 
 
 class TestParse(unittest.TestCase):
@@ -58,3 +61,30 @@ class TestParse(unittest.TestCase):
         assert_that(sanitize_name("..."), equal_to("attachment"))
         assert_that(parse_date("garbage"), equal_to(0))
         assert_that(html_to_text("<p>a</p><p>b</p>"), equal_to("a\nb"))
+
+
+class TestForwardedAsAttachment(unittest.TestCase):
+    """An attached email (``message/rfc822``) is stored as its bytes."""
+
+    def test_attached_email(self) -> None:
+        """The attached email is stored whole, not as an empty file."""
+        attached = parse_message(forwarded_raw()).attachments
+        assert_that([part.name for part in attached], contains_exactly("1-fwd.eml"))
+        assert_that(attached[0].content_type, equal_to("message/rfc822"))
+        assert_that(attached[0].data, equal_to(INNER_EML))
+
+    def test_built_by_python(self) -> None:
+        """An email attached by ``add_attachment`` round-trips."""
+        inner = email.message_from_bytes(INNER_EML, policy=email.policy.default)
+        outer = EmailMessage()
+        outer.set_content("See attached.")
+        outer.add_attachment(inner)
+        attached = parse_message(outer.as_bytes()).attachments
+        assert_that(attached[0].name, equal_to("1-part1"))
+        assert_that(attached[0].data, equal_to(INNER_EML))
+
+    def test_encoded_attached_email(self) -> None:
+        """A base64 or quoted-printable attached email is decoded."""
+        for encoding in ("base64", "quoted-printable"):
+            attached = parse_message(forwarded_raw(encoding)).attachments
+            assert_that(attached[0].data, equal_to(INNER_EML))

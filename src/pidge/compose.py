@@ -11,7 +11,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses
 
 from . import jsonvalue
-from .mimeparse import new_message
+from .mimeparse import new_message, parse_email
 from .ports import Context
 from .records import attachment_key, message_key, read_json
 from .store import NotFound
@@ -154,6 +154,27 @@ def split_type(kind: str) -> tuple[str, str]:
     return main, sub or "octet-stream"
 
 
+def add_file(
+    message: EmailMessage[str, str], data: bytes, kind: tuple[str, str], name: str
+) -> None:
+    """Attach a file, keeping an attached email a ``message/rfc822`` part.
+
+    RFC 2046 forbids base64 for a ``message/rfc822`` body, which is what
+    attaching its bytes would give, so the email is attached as a message.
+
+    Args:
+        message: The message being built.
+        data: The file's bytes.
+        kind: Its main type and subtype.
+        name: Its file name.
+    """
+    main, sub = kind
+    if (main, sub) == ("message", "rfc822"):
+        message.add_attachment(parse_email(data), filename=name)
+    else:
+        message.add_attachment(data, maintype=main, subtype=sub, filename=name)
+
+
 @functools.singledispatch
 def attach(ref: object, context: Context, message: EmailMessage[str, str]) -> None:
     """Add a file to a new message.
@@ -189,9 +210,8 @@ def attach_stored(
         raise MissingAttachment(
             f"no attachment {ref.name!r} on {ref.message}"
         ) from None
-    main, sub = content_type_of(context, ref)
     filename = _ORDINAL.sub("", ref.name)
-    message.add_attachment(data, maintype=main, subtype=sub, filename=filename)
+    add_file(message, data, content_type_of(context, ref), filename)
 
 
 @attach.register(UploadRef)
@@ -219,8 +239,7 @@ def attach_upload(
         raise MissingAttachment(
             f"upload {ref.upload} has no data: PUT the file to its URL first"
         ) from None
-    main, sub = split_type(upload.content_type)
-    message.add_attachment(data, maintype=main, subtype=sub, filename=upload.name)
+    add_file(message, data, split_type(upload.content_type), upload.name)
 
 
 def compose(context: Context, draft: Draft) -> bytes:
@@ -249,7 +268,8 @@ def compose(context: Context, draft: Draft) -> bytes:
     message.set_content(draft.body)
     for ref in draft.attachments:
         attach(ref, context, message)
-    return message.as_bytes(policy=email.policy.SMTP)
+    # Header lines of an attached email go out as they were received.
+    return message.as_bytes(policy=email.policy.SMTP.clone(refold_source="none"))
 
 
 def replace_message_id(raw: bytes, message_id: str) -> bytes:

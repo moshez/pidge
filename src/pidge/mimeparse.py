@@ -164,6 +164,24 @@ def body_text(message: EmailMessage[str, str]) -> str:
     return content
 
 
+def parse_email(raw: bytes) -> EmailMessage[str, str]:
+    """Parse raw mail with the modern email API.
+
+    Args:
+        raw: The RFC 5322 bytes.
+
+    Returns:
+        The message.
+
+    Raises:
+        TypeError: If the parser did not produce an EmailMessage.
+    """
+    message = email.message_from_bytes(raw, policy=email.policy.default)
+    if not isinstance(message, EmailMessage):  # pragma: no cover
+        raise TypeError("expected an EmailMessage")
+    return message
+
+
 def parse_message(raw: bytes) -> ParsedMessage:
     """Parse a raw message.
 
@@ -172,13 +190,8 @@ def parse_message(raw: bytes) -> ParsedMessage:
 
     Returns:
         The parsed message.
-
-    Raises:
-        TypeError: If the parser did not produce an EmailMessage.
     """
-    message = email.message_from_bytes(raw, policy=email.policy.default)
-    if not isinstance(message, EmailMessage):  # pragma: no cover
-        raise TypeError("expected an EmailMessage")
+    message = parse_email(raw)
     attachments, unresolved = stored_parts(message)
     return ParsedMessage(
         headers=read_headers(message),

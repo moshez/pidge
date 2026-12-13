@@ -87,6 +87,9 @@ GET_ATTACHMENT = Signature(
     tool="get_attachment",
     params={"id": "string", "name": "string", "duration": "integer"},
 )
+GET_RAW_MESSAGE = Signature(
+    tool="get_raw_message", params={"id": "string", "duration": "integer"}
+)
 PUT_ATTACHMENT = Signature(
     tool="put_attachment",
     params={"name": "string", "size": "integer", "content_type": "string"},
@@ -115,6 +118,7 @@ SIGNATURES = (
     SEARCH,
     GET_MESSAGE,
     GET_ATTACHMENT,
+    GET_RAW_MESSAGE,
     LIST_TAGS,
     TAG_EMAIL,
     SEND_EMAIL,
@@ -278,6 +282,22 @@ def get_attachment(
     """
     values = {"id": ulid, "name": name, "duration": duration}
     return jsonshape.get_str(call(session, GET_ATTACHMENT, values), "url")
+
+
+def get_raw_message(session: Session, ulid: str, duration: int | None = None) -> str:
+    """Get a download URL for a message's raw email (``.eml``).
+
+    Args:
+        session: The session.
+        ulid: The message ID.
+        duration: Seconds the URL works for (server default 900, at most
+            28800).
+
+    Returns:
+        The presigned URL.
+    """
+    values = {"id": ulid, "duration": duration}
+    return jsonshape.get_str(call(session, GET_RAW_MESSAGE, values), "url")
 
 
 def put_attachment(

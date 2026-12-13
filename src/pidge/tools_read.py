@@ -7,7 +7,7 @@ from email import message_from_bytes
 from . import arguments, jsonvalue
 from .documents import Hit, Query, words
 from .ordering import Order, Position
-from .records import attachment_key, read_meta, read_record
+from .records import attachment_key, message_key, read_meta, read_record
 from .search import Page, search
 from .store import NotFound, ObjectStore
 from .tagging import list_tags
@@ -187,6 +187,32 @@ def run_get_message(services: Services, args: Mapping[str, object]) -> object:
     return dict(message, requested_headers=requested_headers(store, ulid, names))
 
 
+def download_link(
+    store: ObjectStore, key: str, filename: str, args: Mapping[str, object]
+) -> Mapping[str, object]:
+    """Presign a GET for a stored object, if it exists.
+
+    Args:
+        store: The object store.
+        key: The object's key.
+        filename: The file name a browser saves it as.
+        args: The tool arguments, for the optional ``duration``.
+
+    Returns:
+        The presigned URL and how many seconds it works for.
+
+    Raises:
+        NotFound: If there is no such object.
+    """
+    seconds = arguments.bounded(
+        args, "duration", MAX_DOWNLOAD_SECONDS, DOWNLOAD_SECONDS
+    )
+    listed = store.list(key, 1)
+    if not listed or listed[0].key != key:
+        raise NotFound(key)
+    return dict(url=store.presign(key, filename, seconds), expires_in=seconds)
+
+
 def run_get_attachment(services: Services, args: Mapping[str, object]) -> object:
     """Create a download link for an attachment.
 
@@ -202,16 +228,33 @@ def run_get_attachment(services: Services, args: Mapping[str, object]) -> object
     """
     ulid = arguments.message_id(args, "id")
     name = arguments.required_text(args, "name")
-    seconds = arguments.bounded(
-        args, "duration", MAX_DOWNLOAD_SECONDS, DOWNLOAD_SECONDS
-    )
-    store = services.context.store
     key = attachment_key(ulid, name)
-    listed = store.list(key, 1)
-    if not listed or listed[0].key != key:
-        raise ToolError(f"no attachment {name!r} on {ulid}")
-    url = store.presign(key, name.partition("-")[2] or name, seconds)
-    return dict(url=url, expires_in=seconds)
+    filename = name.partition("-")[2] or name
+    try:
+        return download_link(services.context.store, key, filename, args)
+    except NotFound:
+        raise ToolError(f"no attachment {name!r} on {ulid}") from None
+
+
+def run_get_raw_message(services: Services, args: Mapping[str, object]) -> object:
+    """Create a download link for a message's raw RFC 5322 bytes.
+
+    Args:
+        services: The services.
+        args: The tool arguments.
+
+    Returns:
+        The presigned URL and how many seconds it works for.
+
+    Raises:
+        ToolError: If there is no such message.
+    """
+    ulid = arguments.message_id(args, "id")
+    key = message_key(ulid, "raw.eml")
+    try:
+        return download_link(services.context.store, key, f"{ulid}.eml", args)
+    except NotFound:
+        raise ToolError(f"no message {ulid}") from None
 
 
 def run_list_tags(services: Services, args: Mapping[str, object]) -> object:
@@ -275,6 +318,14 @@ GET_MESSAGE = Tool(
 )
 
 
+DURATION = {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": MAX_DOWNLOAD_SECONDS,
+    "description": "Seconds the URL works for (default 900).",
+}
+
+
 GET_ATTACHMENT = Tool(
     name="get_attachment",
     description=(
@@ -283,19 +334,22 @@ GET_ATTACHMENT = Tool(
         "default, at most 28800 (8 hours)."
     ),
     schema=schema(
-        {
-            "id": MESSAGE_ID,
-            "name": TEXT,
-            "duration": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": MAX_DOWNLOAD_SECONDS,
-                "description": "Seconds the URL works for (default 900).",
-            },
-        },
-        ["id", "name"],
+        {"id": MESSAGE_ID, "name": TEXT, "duration": DURATION}, ["id", "name"]
     ),
     run=run_get_attachment,
+)
+
+
+GET_RAW_MESSAGE = Tool(
+    name="get_raw_message",
+    description=(
+        "Get a download URL for a message's raw email (the .eml as received, "
+        "or as sent), a plain GET with no Authorization header. It works for "
+        "duration seconds: 900 (15 minutes) by default, at most 28800 "
+        "(8 hours)."
+    ),
+    schema=schema({"id": MESSAGE_ID, "duration": DURATION}, ["id"]),
+    run=run_get_raw_message,
 )
 
 
@@ -306,4 +360,4 @@ LIST_TAGS = Tool(
     run=run_list_tags,
 )
 
-READ_TOOLS = (SEARCH, GET_MESSAGE, GET_ATTACHMENT, LIST_TAGS)
+READ_TOOLS = (SEARCH, GET_MESSAGE, GET_ATTACHMENT, GET_RAW_MESSAGE, LIST_TAGS)
