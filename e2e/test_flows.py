@@ -192,6 +192,7 @@ class TestFunctionUrl(EndToEnd):
                 [
                     "get_attachment",
                     "get_message",
+                    "get_raw_message",
                     "get_session_token",
                     "list_tags",
                     "put_attachment",
